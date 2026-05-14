@@ -17,26 +17,24 @@ import (
 )
 
 func main() {
-	// Load .env (ignore error in production where env vars are set directly)
+	// Load .env (ignored in production where env vars are injected directly)
 	_ = godotenv.Load()
 
 	// Connect to Neon PostgreSQL and run migrations
 	db.Connect()
 
-	// Seed default admin user
+	// Seed default data — safe to call on every restart (ON CONFLICT DO NOTHING)
 	seedAdmin()
-
-	// Seed default projects
 	seedProjects()
 
-	// Set up Gin
+	// Gin mode
 	if os.Getenv("GIN_MODE") == "release" {
 		gin.SetMode(gin.ReleaseMode)
 	}
 
 	r := gin.Default()
 
-	// CORS — allow configured origins
+	// CORS
 	allowedOrigins := strings.Split(os.Getenv("ALLOWED_ORIGINS"), ",")
 	r.Use(cors.New(cors.Config{
 		AllowOrigins:     allowedOrigins,
@@ -60,40 +58,38 @@ func main() {
 	}
 }
 
-// seedAdmin creates the default admin user if no users exist.
+// seedAdmin upserts the default admin user using ON CONFLICT DO NOTHING.
+// Safe to call on every startup — will not overwrite an existing user.
 func seedAdmin() {
-	var count int
-	db.DB.QueryRow(`SELECT COUNT(*) FROM users`).Scan(&count)
-	if count > 0 {
-		return
-	}
-
 	hash, err := bcrypt.GenerateFromPassword([]byte("BMSoftware2025!"), bcrypt.DefaultCost)
 	if err != nil {
-		log.Fatalf("failed to hash seed password: %v", err)
+		log.Fatalf("seedAdmin: failed to hash password: %v", err)
 	}
 
-	_, err = db.DB.Exec(
+	result, err := db.DB.Exec(
 		`INSERT INTO users (username, password_hash, full_name, email, phone)
-		 VALUES ($1, $2, $3, $4, $5)`,
-		"bmadmin", string(hash), "Bereket Mebratu",
-		"mebratubereket94@gmail.com", "+251 944 250 799",
+		 VALUES ($1, $2, $3, $4, $5)
+		 ON CONFLICT (username) DO NOTHING`,
+		"bmadmin",
+		string(hash),
+		"Bereket Mebratu",
+		"mebratubereket94@gmail.com",
+		"+251 944 250 799",
 	)
 	if err != nil {
-		log.Printf("seed admin warning: %v", err)
-		return
+		log.Fatalf("seedAdmin: insert failed: %v", err)
 	}
-	fmt.Println("✓ Default admin user seeded (bmadmin)")
+
+	n, _ := result.RowsAffected()
+	if n > 0 {
+		fmt.Println("✓ Default admin user seeded (bmadmin / BMSoftware2025!)")
+	} else {
+		fmt.Println("✓ Admin user already exists — skipped seed")
+	}
 }
 
-// seedProjects inserts the 2 real projects if the table is empty.
+// seedProjects inserts the 2 real projects using ON CONFLICT DO NOTHING on title.
 func seedProjects() {
-	var count int
-	db.DB.QueryRow(`SELECT COUNT(*) FROM projects`).Scan(&count)
-	if count > 0 {
-		return
-	}
-
 	projects := []struct {
 		title       string
 		description string
@@ -119,15 +115,25 @@ func seedProjects() {
 		},
 	}
 
+	seeded := 0
 	for _, p := range projects {
-		_, err := db.DB.Exec(
+		result, err := db.DB.Exec(
 			`INSERT INTO projects (title, description, tech_stack, status, cover_image_url)
-			 VALUES ($1, $2, $3, 'active', $4)`,
+			 VALUES ($1, $2, $3, 'active', $4)
+			 ON CONFLICT (title) DO NOTHING`,
 			p.title, p.description, pq.Array(p.techStack), p.coverImage,
 		)
 		if err != nil {
-			log.Printf("seed project warning (%s): %v", p.title, err)
+			log.Printf("seedProjects: warning for %q: %v", p.title, err)
+			continue
 		}
+		n, _ := result.RowsAffected()
+		seeded += int(n)
 	}
-	fmt.Println("✓ Default projects seeded")
+
+	if seeded > 0 {
+		fmt.Printf("✓ %d default project(s) seeded\n", seeded)
+	} else {
+		fmt.Println("✓ Projects already exist — skipped seed")
+	}
 }

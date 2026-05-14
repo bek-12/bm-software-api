@@ -33,29 +33,48 @@ func Connect() {
 }
 
 func migrate() {
-	queries := []string{
-		`CREATE TABLE IF NOT EXISTS users (
-			id           SERIAL PRIMARY KEY,
-			username     VARCHAR(50)  UNIQUE NOT NULL,
+	// Drop tables that may have been created with wrong schema in a previous run,
+	// then recreate them with the correct schema.
+	// CASCADE ensures dependent objects are also dropped.
+	drops := []string{
+		`DROP TABLE IF EXISTS demo_requests CASCADE`,
+		`DROP TABLE IF EXISTS projects CASCADE`,
+		`DROP TABLE IF EXISTS users CASCADE`,
+	}
+	for _, q := range drops {
+		if _, err := DB.Exec(q); err != nil {
+			log.Fatalf("drop table failed: %v", err)
+		}
+	}
+
+	creates := []string{
+		// ── users ──────────────────────────────────────────────────────────────
+		`CREATE TABLE users (
+			id            SERIAL PRIMARY KEY,
+			username      VARCHAR(50)  UNIQUE NOT NULL,
 			password_hash VARCHAR(255) NOT NULL,
-			full_name    VARCHAR(100),
-			email        VARCHAR(100),
-			phone        VARCHAR(20),
-			logo_url     TEXT,
-			created_at   TIMESTAMP DEFAULT NOW()
+			full_name     VARCHAR(100),
+			email         VARCHAR(100),
+			phone         VARCHAR(20),
+			logo_url      TEXT,
+			created_at    TIMESTAMP DEFAULT NOW()
 		)`,
-		`CREATE TABLE IF NOT EXISTS projects (
-			id             SERIAL PRIMARY KEY,
-			title          VARCHAR(100) NOT NULL,
-			description    TEXT,
-			tech_stack     TEXT[],
-			status         VARCHAR(20)  DEFAULT 'active',
+
+		// ── projects ───────────────────────────────────────────────────────────
+		`CREATE TABLE projects (
+			id              SERIAL PRIMARY KEY,
+			title           VARCHAR(100) UNIQUE NOT NULL,
+			description     TEXT,
+			tech_stack      TEXT[],
+			status          VARCHAR(20) DEFAULT 'active',
 			cover_image_url TEXT,
-			live_demo_url  TEXT,
-			created_at     TIMESTAMP DEFAULT NOW(),
-			updated_at     TIMESTAMP DEFAULT NOW()
+			live_demo_url   TEXT,
+			created_at      TIMESTAMP DEFAULT NOW(),
+			updated_at      TIMESTAMP DEFAULT NOW()
 		)`,
-		`CREATE TABLE IF NOT EXISTS demo_requests (
+
+		// ── demo_requests ──────────────────────────────────────────────────────
+		`CREATE TABLE demo_requests (
 			id            SERIAL PRIMARY KEY,
 			full_name     VARCHAR(100) NOT NULL,
 			company_name  VARCHAR(100),
@@ -68,9 +87,9 @@ func migrate() {
 		)`,
 	}
 
-	for _, q := range queries {
+	for _, q := range creates {
 		if _, err := DB.Exec(q); err != nil {
-			log.Fatalf("migration failed: %v", err)
+			log.Fatalf("create table failed: %v\nQuery: %s", err, q)
 		}
 	}
 	fmt.Println("✓ Database migrations complete")
