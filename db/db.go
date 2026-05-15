@@ -33,23 +33,10 @@ func Connect() {
 }
 
 func migrate() {
-	// Drop tables that may have been created with wrong schema in a previous run,
-	// then recreate them with the correct schema.
-	// CASCADE ensures dependent objects are also dropped.
-	drops := []string{
-		`DROP TABLE IF EXISTS demo_requests CASCADE`,
-		`DROP TABLE IF EXISTS projects CASCADE`,
-		`DROP TABLE IF EXISTS users CASCADE`,
-	}
-	for _, q := range drops {
-		if _, err := DB.Exec(q); err != nil {
-			log.Fatalf("drop table failed: %v", err)
-		}
-	}
-
-	creates := []string{
-		// ── users ──────────────────────────────────────────────────────────────
-		`CREATE TABLE users (
+	// Use CREATE TABLE IF NOT EXISTS — NEVER drop tables.
+	// Dropping tables on startup destroys all user data (passwords, requests, projects).
+	queries := []string{
+		`CREATE TABLE IF NOT EXISTS users (
 			id            SERIAL PRIMARY KEY,
 			username      VARCHAR(50)  UNIQUE NOT NULL,
 			password_hash VARCHAR(255) NOT NULL,
@@ -60,8 +47,7 @@ func migrate() {
 			created_at    TIMESTAMP DEFAULT NOW()
 		)`,
 
-		// ── projects ───────────────────────────────────────────────────────────
-		`CREATE TABLE projects (
+		`CREATE TABLE IF NOT EXISTS projects (
 			id              SERIAL PRIMARY KEY,
 			title           VARCHAR(100) UNIQUE NOT NULL,
 			description     TEXT,
@@ -73,8 +59,7 @@ func migrate() {
 			updated_at      TIMESTAMP DEFAULT NOW()
 		)`,
 
-		// ── demo_requests ──────────────────────────────────────────────────────
-		`CREATE TABLE demo_requests (
+		`CREATE TABLE IF NOT EXISTS demo_requests (
 			id            SERIAL PRIMARY KEY,
 			full_name     VARCHAR(100) NOT NULL,
 			company_name  VARCHAR(100),
@@ -87,9 +72,9 @@ func migrate() {
 		)`,
 	}
 
-	for _, q := range creates {
+	for _, q := range queries {
 		if _, err := DB.Exec(q); err != nil {
-			log.Fatalf("create table failed: %v\nQuery: %s", err, q)
+			log.Fatalf("migration failed: %v", err)
 		}
 	}
 	fmt.Println("✓ Database migrations complete")
